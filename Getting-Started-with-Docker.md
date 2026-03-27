@@ -1,7 +1,3 @@
-# Docker Bootstrap
-
-This project now uses a generic Docker runtime for both game and hub servers.
-
 ## Quick Start
 
 1. Build plugin jars:
