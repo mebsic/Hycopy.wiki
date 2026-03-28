@@ -1,5 +1,3 @@
-## Creating and Configuring Maps
-
 ### Overview
 
 Map metadata is stored in MongoDB:
