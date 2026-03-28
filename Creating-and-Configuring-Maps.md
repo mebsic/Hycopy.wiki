@@ -1,108 +1,135 @@
-## Overview
+## Creating and Configuring Maps
 
-Map metadata (rotation, spawns, rewards, per-server-type gamerules) is stored in MongoDB:
+### Overview
+
+Map metadata is stored in MongoDB:
 
 ```text
 collection: maps
-document _id: murdermystery
+document _id (Murder Mystery): murdermystery
 ```
 
-`CorePlugin` ensures the collection exists and seeds a default Murder Mystery document on startup.
-Build-server commands (`/sethubspawn`, `/addspawn`) update this Mongo document directly.
-Map entries store `gameTypes.<gameType>.maps[].worldDirectory` (under `maps/<gameType>/<worldDirectory>`).
-Display `name` is generated from `worldDirectory` (for example `archives_top_floor` -> `Archives Top Floor`).
-
-Example document shape:
+The map config is structured under:
 
 ```json
 {
-  "_id": "murdermystery",
   "gameTypes": {
     "murdermystery": {
-      "serverTypes": {
-        "MURDER_MYSTERY_HUB": {
-          "gamerules": {
-            "hungerLoss": false,
-            "healthLoss": false
-          }
-        },
-        "MURDER_MYSTERY": {
-          "gamerules": {
-            "hungerLoss": false,
-            "healthLoss": false
-          }
-        }
-      },
-      "activeMap": "hub",
-      "rotation": ["hub"],
-      "maps": [
-        {
-          "name": "Hub",
-          "worldDirectory": "hub",
-          "nightTime": false,
-          "spawns": [],
-          "dropItem": []
-        }
-      ]
+      "activeMap": "...",
+      "rotation": ["..."],
+      "maps": [ ... ],
+      "serverTypes": { ... }
     }
   }
 }
 ```
 
-Use one root folder per game type, then one folder per map/world template:
+World templates are stored on disk at:
 
 ```text
-docker/maps/<gameType>/<mapName>/
+docker/maps/<gameKey>/<worldDirectory>/
 ```
 
-Current Murder Mystery world template in this repo:
+For Murder Mystery:
 
 ```text
-docker/maps/murdermystery/hub/
+docker/maps/murdermystery/<worldDirectory>/
 ```
 
-The Paper container reads:
+### Naming Rules
+
+- If a map name contains `hub` (case-insensitive), it is treated as a hub map.
+- Otherwise, it is treated as a game map.
+- `worldDirectory` is the canonical folder/map key.
+- `name` is display text derived from `worldDirectory` (for example `archives_top_floor` -> `Archives Top Floor`).
+
+### Build Server Workflow
+
+1. Join the build server (staff only).
+2. Teleport into the target map world.
+3. Run:
+
+```bash
+/edit <gameType>
+```
+
+Use explicit game types:
+- `MURDER_MYSTERY_HUB`
+- `MURDER_MYSTERY_GAME`
+
+Notes:
+- `/edit` is blocked in world named `world`.
+- Hub/game edit mode must match world naming rule (`hub` in name => hub mode).
+
+### Edit Menu Actions
+
+### Game Mode (`*_GAME`)
+
+- `Player Spawn` (left-click): appends to `maps[].spawns[]`
+- `Player Spawn` (right-click): sets `maps[].pregameSpawn` (single value)
+- `Drop Item`: appends to `maps[].dropItem[]`
+- `Locations`: list/teleport/delete saved entries
+- `Save Map`: exports world template to `/maps/<gameKey>/<worldDirectory>`
+
+### Hub Mode (`*_HUB`)
+
+- `Hub Spawn`: sets both `maps[].hubSpawn` and `maps[].lobbySpawn`
+- `Hub NPC Menu`: adds Click-to-Play/Profile NPC entries
+- `Parkour`: creates or resets parkour route data
+- `Leaderboards`: adds leaderboard hologram entry
+- `Locations`: list/teleport/delete saved entries
+- `Save Map`: exports world template to `/maps/<gameKey>/<worldDirectory>`
+
+### What “Save Map” Does
+
+When you click **Save Map**, the build plugin:
+
+1. Verifies no other players are in that world.
+2. Teleports you to a transit world.
+3. Saves and unloads the source world.
+4. Copies source world folder to:
+
+```text
+/maps/<gameKey>/<sourceWorldName>
+```
+
+5. Updates Mongo map config (creates/updates `worldDirectory`, `name`, and rotation defaults).
+6. Reloads the world and teleports you back.
+
+### Rotation and Active Map Behavior
+
+On build edits/exports:
+
+- Map is ensured in `gameTypes.<gameKey>.rotation`.
+- If `activeMap` is empty (or an alias like `hub`, `default`, or `world`), it is migrated to the concrete `worldDirectory`.
+- Setting **Hub Spawn** promotes that map to `activeMap`.
+
+### Runtime Server Bootstrap (Paper Entrypoint)
+
+Runtime reads:
+
 - `GAME_TYPE`
-- `MAP_NAME` (optional; auto-resolved from Mongo when empty)
+- `MAP_NAME` (optional; resolved from Mongo when empty on non-build servers)
 - `WORLD_NAME` (defaults to `world`)
 - `MAP_APPLY_MODE` (`copy` or `link`)
+- `MAP_ROOT` (default `/maps`)
 
-Map type rule:
-- If `worldDirectory` (or map name fallback) contains `hub` (case-insensitive), it is treated as a hub map.
-- Any other `worldDirectory` is treated as a game map.
-
-Bootstrap resolves:
+Template source:
 
 ```text
 /maps/${GAME_TYPE}/${MAP_NAME}
 ```
 
-Copy mode (`MAP_APPLY_MODE=copy`) copies it into:
+Apply modes:
 
-```text
-/data/${WORLD_NAME}
-```
+- `copy`: template copied into `/data/${WORLD_NAME}` (default behavior)
+- `link`: `/data/${MAP_NAME}` becomes symlink to template, and `level-name=${MAP_NAME}`
 
-Link mode (`MAP_APPLY_MODE=link`) creates a symlink and runs the map as the live world directory directly (no clone):
+### Manual Fallback Export
 
-```text
-/data/${MAP_NAME} -> /maps/${GAME_TYPE}/${MAP_NAME}
-level-name=${MAP_NAME}
-```
-
-Typical workflow from build server to local map storage:
+If needed, copy directly from build container:
 
 ```bash
-# 1) Join the build server and open Game/Hub edit menu for your map.
-# 2) Click "Export World".
-#    The plugin will save + unload the edited world, copy it to:
-#    /maps/<gameType>/<worldDirectory>
-#    then reload the world and move you back into it.
-```
-
-Manual fallback (if needed):
-
-```bash
-mkdir -p docker/maps/<gameType>
-docker compose cp build:/data/<worldDirectory> docker/maps/<gameType>/
+mkdir -p docker/maps/<gameKey>
+docker compose cp build:/data/<worldDirectory> docker/maps/<gameKey>/
 ```
