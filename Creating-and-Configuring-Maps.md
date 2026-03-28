@@ -63,7 +63,7 @@ Notes:
 
 ### Edit Menu Actions
 
-### Game Mode (`*_GAME`)
+### Game Type
 
 - `Player Spawn` (left-click): appends to `maps[].spawns[]`
 - `Player Spawn` (right-click): sets `maps[].pregameSpawn` (single value)
@@ -71,7 +71,7 @@ Notes:
 - `Locations`: list/teleport/delete saved entries
 - `Save Map`: exports world template to `/maps/<gameKey>/<worldDirectory>`
 
-### Hub Mode (`*_HUB`)
+### Hub Type
 
 - `Hub Spawn`: sets both `maps[].hubSpawn` and `maps[].lobbySpawn`
 - `Hub NPC Menu`: adds Click-to-Play/Profile NPC entries
@@ -80,7 +80,7 @@ Notes:
 - `Locations`: list/teleport/delete saved entries
 - `Save Map`: exports world template to `/maps/<gameKey>/<worldDirectory>`
 
-### What “Save Map” Does
+### Saving a Map
 
 When you click **Save Map**, the build plugin:
 
