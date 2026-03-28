@@ -1,12 +1,16 @@
-## Quick Start
+### Quick Start
 
 1. Build plugin jars:
    ```bash
    ./gradlew shadowAll
    ```
-   This also copies live plugin jars (`*.jar`) to `docker/plugins/` for Docker mounts and writes matching upload artifacts (`*.jar.upload`) in the same folder for VPS rollout uploads.
-2. Create/edit local secrets in `.env` and set strong passwords (single source of truth for credentials).
-3. Edit shared (non-secret) runtime settings in:
+   This builds all shaded jars and copies runtime plugin jars into `docker/plugins/`:
+   - `Hypixel.jar`
+   - `MurderMystery.jar`
+   - `HypixelBuild.jar`
+   - `HypixelProxy.jar`
+2. Set secrets in `.env` (single source of truth for credentials).
+3. Edit shared non-secret runtime settings in:
    ```text
    docker/config.json
    ```
@@ -14,317 +18,110 @@
    ```bash
    docker compose up --build
    ```
-
-Services:
-- `velocity` exposes `25565` to your host.
-- `murder-mystery-hub` and `murder-mystery-game` are discovered automatically through Mongo `server_registry` heartbeats.
-- `build` runs a staff-only build backend and is discovered through Mongo `server_registry` with `_id=build`.
-- `mongo` and `redis` are started automatically with authentication enabled.
-- `control-panel` is internal-only (no published host port) and handles restart webhooks for `/update`.
-- `control-panel` also runs the autoscale loop every minute (V2 drain-first downscale).
-- Mongo host port binds to `127.0.0.1` by default (not public on VPS scans).
-- Redis is internal-only in Compose (no host port published).
-- Paper defaults to `1.8.9`; if no build exists from the API, bootstrap falls back to the latest available `1.8.x` build automatically.
-- Proxy `/update` webhook env passthrough is available via `.env`:
-  - `ROLLOUT_WEBHOOK_URL` (defaults to `http://control-panel:8080/restart`)
-  - `ROLLOUT_WEBHOOK_TOKEN` (optional auth token header `X-Rollout-Token`)
-  - `ROLLOUT_INCLUDE_SERVICES` (default `velocity,build`)
-  - `ROLLOUT_INCLUDE_PREFIXES` (default `murder-mystery-hub,murder-mystery-game`)
-  - `ROLLOUT_RESTART_SERVICE_ORDER` (default `murder-mystery-hub,murder-mystery-game,build,velocity`)
-  - `ROLLOUT_RESTART_MODE` (default `restart`; options: `restart`, `recreate`, `rebuild`)
-  - `ROLLOUT_MIN_HUB_REPLICAS` (default `2`; rollout enforces at least this many hub-kind replicas)
-  - `ROLLOUT_MIN_GAME_REPLICAS` (default `2`; rollout enforces at least this many game-kind replicas)
-  - `ROLLOUT_RESTART_HEALTH_WAIT_SECONDS` (default `180`)
-- Autoscaler defaults in `.env`:
-  - `AUTOSCALE_ENABLED=true`
-  - `AUTOSCALE_INTERVAL_SECONDS=60`
-  - `AUTOSCALE_STARTUP_GRACE_SECONDS=60` (delay before the first autoscale tick)
-  - `AUTOSCALE_STARTUP_WAIT_FOR_READY_SERVICES=true` (wait for at least one healthy hub-kind and game-kind container)
-  - `AUTOSCALE_STARTUP_WAIT_TIMEOUT_SECONDS=300` (max wait before continuing autoscale anyway)
-  - `AUTOSCALE_DEFAULT_GAME_TYPE=murdermystery`
-  - `AUTOSCALE_COLLECTION=autoscale` (single collection for policy/state/metrics/drain/events)
-  - `AUTOSCALE_PLAYERS_TTL_SECONDS=180` (external player override freshness window)
-  - `AUTOSCALE_DRAIN_TIMEOUT_SECONDS=240`
-  - `AUTOSCALE_SCALE_UP_COOLDOWN_SECONDS=90`
-  - `AUTOSCALE_SCALE_DOWN_COOLDOWN_SECONDS=300`
-  - `AUTOSCALE_HYSTERESIS_PLAYERS=20`
-  - `AUTOSCALE_POLICY_DEFAULT_PLAYERS_PER_STEP=75`
-  - `AUTOSCALE_POLICY_DEFAULT_HUB_PER_STEP=1`
-  - `AUTOSCALE_POLICY_DEFAULT_GAME_PER_STEP=1`
-  - `AUTOSCALE_POLICY_DEFAULT_BASE_HUB=2`
-  - `AUTOSCALE_POLICY_DEFAULT_BASE_GAME=2`
-  - `AUTOSCALE_POLICY_DEFAULT_MIN_HUB=2`
-  - `AUTOSCALE_POLICY_DEFAULT_MIN_GAME=2`
-  - `AUTOSCALE_POLICY_DEFAULT_MAX_HUB=12`
-  - `AUTOSCALE_POLICY_DEFAULT_MAX_GAME=24`
-
-Startup dependency order in `docker-compose.yml`:
-- `control-panel` waits for healthy `mongo` and `redis`.
-- `control-panel` health uses `/readyz` (Mongo ping + Docker daemon ping + compose project detection).
-- `murder-mystery-hub` and `murder-mystery-game` wait for healthy `mongo`, `redis`, and `control-panel`.
-- `build` waits for healthy `mongo`, `redis`, and `control-panel`.
-- `velocity` waits for healthy `murder-mystery-hub` and `murder-mystery-game`.
-- Autoscale starts after startup gating (grace delay and optional wait for healthy hub/game kinds).
-
-`/update` rollout behavior:
-- Proxy `/update` posts to control-panel webhook (`/restart` by default).
-- Single-folder upload flow: place uploaded jars in `docker/plugins/` using
-  suffix `.upload`. Local `./gradlew shadowAll` already generates these `.upload`
-  files for you.
-  Control-panel atomically renames any present `*.upload` jars to their live names
-  in `docker/plugins/` right before rollout.
-- Restart mode is controlled by `ROLLOUT_RESTART_MODE`:
-  - `restart`: restart existing containers in-place.
-  - `recreate`: `docker compose up -d --no-deps --force-recreate` per target service.
-  - `rebuild`: same as `recreate` plus `--build` (use this for Dockerfile/entrypoint changes).
-- Restart targets are ordered by `ROLLOUT_RESTART_SERVICE_ORDER` and each container is waited to be running/healthy before continuing.
-- `velocity` restart is skipped unless at least one healthy `hub` and one healthy `game` container are available.
-
-## Secure MongoDB Compass Access (VPS)
-
-Recommended approach: keep MongoDB private and use an SSH tunnel from your local machine.
-
-1. Keep `.env` defaults for `MONGO_BIND_IP=127.0.0.1`.
-2. Open a tunnel from your computer:
-   ```bash
-   ssh -L 27017:127.0.0.1:27017 <user>@<vps-host>
+5. Connect to:
+   ```text
+   localhost:25565
    ```
-3. In MongoDB Compass, connect to:
-   - Host: `127.0.0.1`
-   - Port: `27017`
-   - Username/password: `MONGO_APP_USERNAME` / `MONGO_APP_PASSWORD` from `.env`
-   - Authentication Database: `MONGO_APP_DATABASE`
 
-Note: `MONGO_APP_PASSWORD` is embedded in a Mongo URI in Compose; use URL-safe characters or percent-encode special characters.
+### Services and Ports
 
-This avoids exposing MongoDB to the public internet while still allowing external administration.
+- `velocity` publishes `25565` to the host.
+- `mongo` publishes `27017` to `${MONGO_BIND_IP:-127.0.0.1}` by default.
+- `redis` is internal-only (no host port mapping in Compose).
+- `control-panel` is internal-only (no host port mapping).
+- `murder-mystery-hub`, `murder-mystery-game`, and `build` are backend services discovered by proxy from Mongo `server_registry` heartbeats.
+- `build` uses `SERVER_ID=build`, so it registers in Mongo with `_id=build`.
 
-## Map Layout
+### Start Order
 
-Map metadata is configured in MongoDB:
+- `plugin-init` runs first, copies required jars from `docker/plugins/` into `docker/production/`, and verifies required jars in `docker/production/`.
+- `control-panel` waits for healthy `mongo` and `redis`.
+- `murder-mystery-hub`, `murder-mystery-game`, and `build` wait for healthy `mongo`, `redis`, `control-panel`, and successful `plugin-init`.
+- `velocity` waits for healthy `murder-mystery-hub`, healthy `murder-mystery-game`, and successful `plugin-init`.
+- `control-panel` `/readyz` validates Docker daemon ping, Compose project detection, and Mongo ping.
 
-```text
-collection: maps
-document _id: murdermystery
-```
+### Runtime Defaults
 
-The document supports per-server-type rule sections and game-specific map settings, for example:
+- Paper image build default is:
+  - `PAPER_VERSION=1.8.8`
+- If that version cannot be resolved from Paper API, bootstrap falls back to the latest available version.
+- Hub defaults:
+  - `SERVER_MAX_PLAYERS=100`
+- Build defaults:
+  - `SERVER_MAX_PLAYERS=10`
+- Game default in Compose:
+  - `SERVER_MAX_PLAYERS=16`
 
-```json
-{
-  "_id": "murdermystery",
-  "gameTypes": {
-    "murdermystery": {
-      "serverTypes": {
-        "MURDER_MYSTERY_HUB": {
-          "gamerules": {
-            "hungerLoss": false,
-            "healthLoss": false,
-            "vanillaAchievements": false,
-            "keepInventory": true,
-            "inventoryMoveLocked": true,
-            "weatherCycle": false,
-            "blockBreak": false,
-            "doDaylightCycle": false,
-            "doMobSpawning": false,
-            "randomTickSpeed": 0
-          }
-        },
-        "MURDER_MYSTERY": {
-          "gamerules": {
-            "hungerLoss": false,
-            "healthLoss": false,
-            "vanillaAchievements": false,
-            "keepInventory": true,
-            "inventoryMoveLocked": true,
-            "weatherCycle": false,
-            "blockBreak": false
-          }
-        }
-      },
-      "rewards": {
-        "goldPickupTokens": 10,
-        "survive30SecondsTokens": 50,
-        "murdererKillTokens": 100
-      },
-      "activeMap": "hub",
-      "rotation": ["hub"],
-      "maps": [
-        {
-          "name": "Hub",
-          "worldDirectory": "hub",
-          "nightTime": false,
-          "spawns": [],
-          "dropItem": []
-        }
-      ]
-    }
-  }
-}
-```
+### Rollout and `/update`
 
-Notes:
-- `gameTypes.<gameType>.serverTypes.<SERVER_TYPE>.gamerules` is the single merged rules section.
-- Pseudo-gamerules (`hungerLoss`, `healthLoss`, `vanillaAchievements`, `keepInventory`, `inventoryMoveLocked`, `weatherCycle`, `blockBreak`) are mapped to gameplay toggles internally.
-- Standard gamerules are written through Bukkit `World#setGameRuleValue(rule, value)`.
-- The backend resolves the map game key from `server.group` (for example `murdermystery`).
-- `gameTypes.<gameType>.maps[].worldDirectory` stores the world folder name under `maps/<gameType>/`.
-- `gameTypes.<gameType>.maps[].name` is auto-formatted from `worldDirectory` for display (`archives_top_floor` -> `Archives Top Floor`).
-- Map classification is name-based: contains `hub` => hub map; any other name => game map.
-- `gameTypes.murdermystery.rewards` is read from `maps` and applied to token rewards.
-- Core startup seeds a default `murdermystery` map document when missing.
-  It also syncs `maps/<gameType>/` directory names into `maps` on startup.
+- Proxy `/update` sends a webhook request to:
+  - `ROLLOUT_WEBHOOK_URL` (default `http://control-panel:8080/restart`)
+- Optional webhook auth header:
+  - `X-Rollout-Token` from `ROLLOUT_WEBHOOK_TOKEN`
+- Rollout target selection defaults:
+  - `ROLLOUT_INCLUDE_SERVICES=velocity,build`
+  - `ROLLOUT_INCLUDE_PREFIXES=murder-mystery-hub,murder-mystery-game`
+  - `ROLLOUT_RESTART_SERVICE_ORDER=murder-mystery-hub,murder-mystery-game,build,velocity`
+- Rollout mode defaults:
+  - `ROLLOUT_RESTART_MODE=rebuild` (Compose default in this repo)
+  - valid values: `restart`, `recreate`, `rebuild`
+- Rollout safety defaults:
+  - `ROLLOUT_MIN_HUB_REPLICAS=2`
+  - `ROLLOUT_MIN_GAME_REPLICAS=2`
+  - `ROLLOUT_RESTART_HEALTH_WAIT_SECONDS=180`
+  - `ROLLOUT_RESTART_TIMEOUT_SECONDS=10`
+- Plugin sync + validation:
+  - control-panel syncs plugin jars from `docker/plugins/` into `docker/production/` and validates required plugin jars in `docker/production/` right before rollout.
+- `velocity` restart is skipped unless at least one healthy hub container and one healthy game container exist.
 
-World templates are grouped by game type:
+### `/update` Behavior
 
-```text
-docker/maps/<gameType>/<mapName>/
-```
+- Before restart/recreate/rebuild, control-panel auto-syncs fresh jars from `docker/plugins/` into `docker/production/`.
+- `restart`: restart each target container in-place.
+- `recreate`: `docker compose up -d --no-deps --force-recreate` per target service.
+- `rebuild`: same as `recreate` plus `--build`.
+- Service order follows `ROLLOUT_RESTART_SERVICE_ORDER`.
+- Each restarted target is waited for running/healthy state before continuing.
 
-Example currently in this repo:
+### Autoscale Defaults
 
-```text
-docker/maps/murdermystery/hub/
-```
-`hub` and `game` containers resolve `MAP_NAME` from Mongo `maps` when unset.
-If Mongo map resolution is empty/unavailable at boot, entrypoint falls back to local map directory selection under `docker/maps/<gameType>/`.
-Fallback behavior is server-kind aware:
-- `hub` servers prefer map directories containing `hub`.
-- `game` servers prefer non-`hub` map directories.
-With `MAP_APPLY_MODE=link`, they run that exact map directory directly via symlink (no clone):
+- `AUTOSCALE_ENABLED=true`
+- `AUTOSCALE_INTERVAL_SECONDS=60`
+- `AUTOSCALE_STARTUP_GRACE_SECONDS=60`
+- `AUTOSCALE_STARTUP_WAIT_FOR_READY_SERVICES=true`
+- `AUTOSCALE_STARTUP_WAIT_TIMEOUT_SECONDS=300`
+- `AUTOSCALE_DEFAULT_GAME_TYPE=murdermystery`
+- `AUTOSCALE_REGISTRY_COLLECTION=server_registry`
+- `AUTOSCALE_COLLECTION=autoscale`
+- `AUTOSCALE_STALE_HEARTBEAT_MILLIS=120000`
+- `AUTOSCALE_PLAYERS_TTL_SECONDS=180`
+- `AUTOSCALE_DRAIN_TIMEOUT_SECONDS=240`
+- `AUTOSCALE_SCALE_UP_COOLDOWN_SECONDS=90`
+- `AUTOSCALE_SCALE_DOWN_COOLDOWN_SECONDS=300`
+- `AUTOSCALE_HYSTERESIS_PLAYERS=20`
+- `AUTOSCALE_POLICY_DEFAULT_PLAYERS_PER_STEP=75`
+- `AUTOSCALE_POLICY_DEFAULT_HUB_PER_STEP=1`
+- `AUTOSCALE_POLICY_DEFAULT_GAME_PER_STEP=1`
+- `AUTOSCALE_POLICY_DEFAULT_BASE_HUB=2`
+- `AUTOSCALE_POLICY_DEFAULT_BASE_GAME=2`
+- `AUTOSCALE_POLICY_DEFAULT_MIN_HUB=2`
+- `AUTOSCALE_POLICY_DEFAULT_MIN_GAME=2`
+- `AUTOSCALE_POLICY_DEFAULT_MAX_HUB=12`
+- `AUTOSCALE_POLICY_DEFAULT_MAX_GAME=24`
 
-```text
-/data/${MAP_NAME} -> /maps/${GAME_TYPE}/${MAP_NAME}
-level-name=${MAP_NAME}
-```
+### Autoscale Behavior
 
-To export a world you built with Multiverse into local map storage, use the manual workflow in [Maps Directory Contract](https://github.com/mebsic/Hypixel/wiki/Maps-Directory-Contract) (unload world, copy, then load world again).
+- control-panel autoscale loop runs every `AUTOSCALE_INTERVAL_SECONDS`.
+- Container gating can delay first tick until at least one healthy hub-kind and game-kind service is available.
+- Policy/state/metrics/players/drain/event docs are stored in a single collection (`autoscale`) with `docType`.
+- Scale-down is drain-first:
+  - selected servers are marked with active `docType=drain`
+  - proxy excludes draining servers from routing
+  - containers are removed when empty or when drain timeout is reached
 
-The `build` container can also download and extract a world archive into `/data/world` at boot:
-- `WORLD_ARCHIVE_URL`
-- `WORLD_ARCHIVE_FORCE_EXTRACT` (`true`/`false`)
+### Manual Autoscale APIs (Internal)
 
-Build server world data is persisted in the Docker named volume `build-data` (mounted at `/data`), so custom worlds created on the build server survive container restarts/recreates.
-
-Hub and game Paper servers also auto-download `Citizens.jar` for hub/Profile/Click-to-Play NPC support.
-- Default source: Citizens 2.0.30 build `b2924` (1.8-compatible).
-- Override source with `CITIZENS_URL` if you want a different build.
-
-It also auto-downloads these plugins when `SERVER_TYPE=BUILD`:
-- `Multiverse-Core.jar`
-- `WorldEdit.jar`
-- `VoxelSniper.jar`
-- `VoidGenerator.jar`
-
-Build plugin download URLs are pinned to ForgeCDN in the Paper entrypoint script.
-
-## Restart Behavior
-
-Paper servers are configured at boot with:
-
-```text
-settings.restart-script: /usr/local/bin/paper-restart.sh
-```
-
-The restart script terminates PID 1 so Docker can restart the same container instance
-(for game servers this works with `restart: unless-stopped` in `docker-compose.yml`).
-
-## Immutable Runtime Config
-
-Runtime configuration is split into two files:
-
-- `.env` for secrets and host bindings (`MONGO_*`, `REDIS_*`)
-- `docker/config.json` for non-secret plugin/runtime settings
-
-`docker/config.json` is still used for restart-required/non-repeatable shared values:
-
-```text
-docker/config.json
-```
-
-It is copied into plugin data folders on startup:
-- `/data/plugins/Hypixel/config.json` (Paper servers)
-- `/server/plugins/hypixelproxy/config.json` (Velocity proxy plugin)
-
-Do not store database credentials in `docker/config.json`; keep secrets in `.env`.
-`mongo.uri` and `redis.password` in `docker/config.json` are placeholder fallbacks and are overridden from `.env` in Docker.
-
-Menu/selector database refresh cadence is configurable in `docker/config.json` under `menus`:
-- `registryDataRefreshTicks`
-- `gameMenuRefreshTicks`
-- `lobbySelectorRefreshTicks`
-- `lobbySelectorDataRefreshTicks`
-
-Murder Mystery token rewards are configurable in Mongo `maps` (`_id: murdermystery`) under `gameTypes.murdermystery.rewards`.
-
-Gameplay toggles and gamerules are configured in Mongo `maps` (`_id: murdermystery`) under `gameTypes.murdermystery.serverTypes.<SERVER_TYPE>.gamerules` (not in `docker/config.json`).
-
-Proxy MOTD is configurable in `docker/config.json`:
-
-```json
-"motd": {
-  "collection": "proxy_settings",
-  "documentId": "motd",
-  "field": "text",
-  "cacheTtlSeconds": 5
-}
-```
-
-The proxy reads one Mongo document (default: collection `proxy_settings`, id `motd`) and supports:
-
-```json
-{
-  "_id": "motd",
-  "motdFirstLine": "&aHypixel Copy",
-  "motdSecondLine": "",
-  "maintenanceMotdFirstLine": "&cMaintenance mode",
-  "maintenanceMotdSecondLine": "",
-  "playerCount": 200,
-  "maintenanceEnabled": false,
-  "text": "&aHypixel Copy"
-}
-```
-
-Notes:
-- `motdFirstLine`/`motdSecondLine` are used directly when present.
-- `text` (or whatever `motd.field` is set to) is a fallback single-field MOTD split into two lines.
-- `playerCount` controls the ping max player count shown in the server list (`maxPlayers` is still accepted as a compatibility alias).
-- Values are cached in-memory by the proxy for `cacheTtlSeconds` (minimum 5 seconds), and only one refresh runs at a time to avoid ping-driven Mongo spam.
-
-On startup, plugins now proactively create required collections so they appear immediately in Mongo tooling:
-- Core: `profiles`, `leaderboards`, `punishments`, `murdermystery_role_chances`, `knife_skins`, `server_registry`, `maps`
-- Proxy: `proxy_settings` (or configured `motd.collection`), `friends`, `server_registry`, `maps`, `autoscale`
-- Proxy also seeds the MOTD document on first run using `$setOnInsert`.
-
-Server icon loading:
-- Keep `proxy.iconFile` as `server-icon.png` (default) or set an absolute path in config.
-- The proxy now checks these locations for relative icon paths:
-  - `/server/plugins/hypixelproxy/<iconFile>`
-  - `/server/plugins/<iconFile>`
-  - `/server/<iconFile>`
-- In Docker, place your icon at `docker/proxy/server-icon.png`; the velocity entrypoint copies it to both `/server/server-icon.png` and `/server/plugins/hypixelproxy/server-icon.png` at boot.
-
-Backend authentication mode (Paper):
-- Backends are forced to `online-mode=false` in `server.properties`.
-- `settings.bungeecord=true` is enforced in `spigot.yml` for legacy forwarding via Velocity.
-- Nether/End generation is disabled at bootstrap:
-  - `server.properties: allow-nether=false`
-  - `bukkit.yml: settings.allow-end=false`
-- `max-players` is applied from `SERVER_MAX_PLAYERS`; hub defaults to `100` and build defaults to `10` if unset. Set this per service/game type (for example Murder Mystery game servers use `SERVER_MAX_PLAYERS=16`).
-- Server registry heartbeats also honor `SERVER_MAX_PLAYERS` for the published `maxPlayers` field in Mongo.
-
-## Scaling Hubs/Games
-
-Autoscaler V2 now handles this automatically:
-- Every minute it aggregates online players per game type from Mongo `server_registry`.
-- It stores policy/state/metrics/drain/events in one collection: `autoscale` (using `docType` fields).
-- Optional external input: post `docType=players` updates to `control-panel` and those values are used for scaling while fresh.
-- Default baseline is `1` hub server and `1` game server.
-- For every +75 players it adds +1 game server and +1 hub server (policy-driven).
-- Existing untouched default policy docs are auto-migrated to this conservative profile.
-- Scale-down is drain-first: selected servers are marked as `docType=drain`, excluded by proxy routing, and removed when empty or timeout is reached.
-
-External players override API (internal-only):
+External players override:
 
 ```bash
 docker compose exec -T control-panel wget -qO- \
@@ -343,10 +140,143 @@ docker compose exec -T control-panel wget -qO- \
   http://127.0.0.1:8080/autoscale/tick
 ```
 
-Manual override is still available:
+Manual scaling is still available:
 
 ```bash
-docker compose up --build --scale murder-mystery-hub=1 --scale murder-mystery-game=2
+docker compose up --build --scale murder-mystery-hub=2 --scale murder-mystery-game=3
 ```
 
-Each Paper container auto-generates identity from its runtime environment and sends heartbeat updates to Mongo.
+### Secure MongoDB Compass Access (VPS)
+
+Recommended: keep Mongo private and use SSH tunneling.
+
+1. Keep:
+   ```text
+   MONGO_BIND_IP=127.0.0.1
+   ```
+2. Open tunnel from your machine:
+   ```bash
+   ssh -L 27017:127.0.0.1:27017 <user>@<vps-host>
+   ```
+3. In MongoDB Compass:
+   - Host: `127.0.0.1`
+   - Port: `27017`
+   - Username/password: `MONGO_APP_USERNAME` / `MONGO_APP_PASSWORD` from `.env`
+   - Authentication Database: `MONGO_APP_DATABASE`
+
+Note: Mongo credentials are embedded in a URI for container connections; use URL-safe password characters or percent-encode special characters.
+
+### Maps and World Templates
+
+- Map metadata is in Mongo:
+  - collection: `maps`
+  - document for Murder Mystery: `_id: murdermystery`
+- Map templates are stored on disk at:
+  ```text
+  docker/maps/<gameType>/<mapName>/
+  ```
+- Current repo template example:
+  ```text
+  docker/maps/murdermystery/hub/
+  ```
+- Map name rules:
+  - names containing `hub` (case-insensitive) are treated as hub maps
+  - all other names are treated as game maps
+- Runtime map resolution for hub/game when `MAP_NAME` is unset:
+  - first try Mongo map config
+  - if unavailable/empty, fall back to local map directories under `docker/maps/<gameType>/` with server-kind-aware selection
+- Map apply modes:
+  - `MAP_APPLY_MODE=copy`: copy template into `/data/${WORLD_NAME}`
+  - `MAP_APPLY_MODE=link`: symlink `/data/${MAP_NAME}` to `/maps/${GAME_TYPE}/${MAP_NAME}` and run with `level-name=${MAP_NAME}`
+- Build server map export writes edited worlds to:
+  ```text
+  /maps/<gameType>/<worldDirectory>
+  ```
+  and updates Mongo map metadata for that exported world.
+
+### Build World Archive and Plugin Bootstrap
+
+- Build container supports archive import at boot.
+- Set these `.env` keys:
+  - `BUILD_WORLD_ARCHIVE_URL`
+  - `BUILD_WORLD_ARCHIVE_FORCE_EXTRACT` (`true`/`false`)
+- Build world data persists in the named volume `build-data` (`/data`).
+- Hub and game servers auto-download `Citizens.jar` by default for hub/game NPC workflows.
+- Citizens source default:
+  - Citizens 2.0.30 build `b2924`
+- Override with:
+  - `CITIZENS_URL`
+- Build servers (`SERVER_TYPE=BUILD`) auto-download:
+  - `Multiverse-Core.jar`
+  - `WorldEdit.jar`
+  - `VoxelSniper.jar`
+  - `VoidGenerator.jar`
+
+### Restart Behavior
+
+Paper enforces:
+
+```text
+settings.restart-script: /usr/local/bin/paper-restart.sh
+settings.bungeecord: true
+server.properties: online-mode=false
+server.properties: allow-nether=false
+bukkit.yml: settings.allow-end=false
+```
+
+`paper-restart.sh` terminates PID 1 so Docker can restart that container instance.
+
+### Runtime Config
+
+Configuration is split between:
+
+- `.env` for secrets and runtime environment values.
+- `docker/config.json` for shared non-secret defaults.
+
+When it starts:
+
+- Paper copies config to `/data/plugins/Hypixel/config.json`.
+- Velocity copies config to `/server/plugins/hypixelproxy/config.json`.
+- Entry points override Mongo/Redis connection fields in copied config from `.env`
+
+Do not keep real credentials in `docker/config.json`.
+
+### Common Config Fields in `docker/config.json`
+
+- Menus refresh cadence:
+  - `menus.registryDataRefreshTicks`
+  - `menus.gameMenuRefreshTicks`
+  - `menus.lobbySelectorRefreshTicks`
+  - `menus.lobbySelectorDataRefreshTicks`
+- MOTD source:
+  - `motd.collection`
+  - `motd.documentId`
+  - `motd.field`
+  - `motd.cacheTtlSeconds`
+- Proxy registry settings:
+  - `proxy.registryCollection`
+  - `proxy.registryGroup`
+  - `proxy.registryRefreshSeconds`
+  - `proxy.registryStaleSeconds`
+
+### Mongo Collections Created on Start
+
+- Core plugin ensures:
+  - `profiles`
+  - `leaderboards`
+  - `punishments`
+  - `murdermystery_role_chances`
+  - `knife_skins`
+  - `server_registry`
+  - `boss_bar_messages`
+  - `core_migrations`
+  - `rank_gift_history`
+  - `maps`
+- Proxy plugin ensures:
+  - configured MOTD collection (default `proxy_settings`)
+  - configured friends collection (default `friends`)
+  - configured registry collection (default `server_registry`)
+  - `profiles`
+  - `maps`
+  - `autoscale`
+- Proxy seeds MOTD document on first run using configured `motd.documentId` (default `motd`).
