@@ -16,7 +16,8 @@ The map config is scoped under:
       "activeMap": "...",
       "rotation": ["..."],
       "maps": [ ... ],
-      "serverTypes": { ... }
+      "serverTypes": { ... },
+      "rewards": { ... }
     }
   }
 }
@@ -76,8 +77,9 @@ Notes:
 ### Game Type
 
 - `Player Spawn` (left-click): appends to `maps[].spawns[]`
-- `Player Spawn` (right-click): sets `maps[].pregameSpawn` (single value)
+- `Player Spawn` (right-click): sets `maps[].pregameSpawn` (single waiting-spawn value)
 - `Drop Item`: appends to `maps[].dropItem[]`
+  - For Murder Mystery, drop items are stored as `GOLD_INGOT`.
 - `Locations`: list/teleport/delete saved entries
 - `Save Map`: exports world template to map roots
 
@@ -92,7 +94,7 @@ Notes:
 - `Leaderboards`:
   - Click adds/resets selected metric leaderboard hologram entry
   - Right-click cycles leaderboard metric
-- `Information`: adds/resets hub image display entry
+- `Information`: adds/resets hub image display config
 - `Locations`: list/teleport/delete saved entries
 - `Save Map`: exports world template to map roots
 
@@ -110,7 +112,7 @@ When you click **Save Map**, the build plugin:
    /development/maps/<gameKey>/<sourceWorldName> (if MAP_ROOT_DEVELOPMENT is set)
    ```
 
-5. Updates Mongo map config for that `gameKey`:
+5. Updates Mongo map config for that `gameKey` if the primary export succeeds:
    - creates/updates `worldDirectory`
    - normalizes `name` from `worldDirectory`
    - applies rotation/active defaults
@@ -129,13 +131,18 @@ On build edits/exports:
 
 Runtime uses:
 
-- `GAME_TYPE`
+- `DATA_DIR` (default `/data`)
+- `GAME_TYPE` (default `murdermystery`)
+- `SERVER_KIND` (default `game`)
 - `MAP_NAME` (optional)
 - `WORLD_NAME` (defaults to `world`)
-- `MAP_APPLY_MODE` (`copy` or `link`)
+- `MAP_APPLY_MODE` (`copy`, `link`, or `symlink`)
 - `MAP_ROOT` (default `/maps`)
+- `FORCE_MAP_COPY` (default `false`)
 
-When `MAP_NAME` is empty on non-build servers, bootstrap resolves map from Mongo first, then data-world marker/fallback directory logic.
+When `MAP_NAME` is empty on non-build servers, bootstrap resolves map from Mongo first, then data-world marker/level-name logic, then local fallback directory selection.
+
+If `WORLD_NAME` is unset, or is `world` on a non-build server, runtime can automatically set the world/level name to the resolved map name.
 
 Template source base:
 
@@ -147,7 +154,7 @@ Apply modes:
 
 - `copy`:
   - copies resolved template into `/data/${WORLD_NAME}`
-  - writes `.hypixel-map-source` marker
-- `link`:
+  - writes `.hycopy-map-source` marker
+- `link` / `symlink`:
   - creates `/data/${MAP_NAME}` symlink to template
   - sets `level-name=${MAP_NAME}`
